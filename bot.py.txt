@@ -1,0 +1,101 @@
+import os
+import logging
+from telegram import Update
+from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
+from openai import OpenAI
+
+# Настройка логирования
+logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# ===== КОНФИГУРАЦИЯ =====
+# ЭТИ КЛЮЧИ ЗАМЕНИТЕ НА СВОИ!
+BOT_TOKEN = os.getenv("BOT_TOKEN", "ВАШ_ТОКЕН_ОТ_BOTFATHER")  # Пример: "7012345678:AAHdgfjqLPOi7t6UZvxy..."
+DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "ВАШ_КЛЮЧ_ОТ_DEEPSEEK")  # Пример: "sk-1234567890abcdef"
+
+# Клиент для DeepSeek
+client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url="https://api.deepseek.com")
+
+# Промпт для метаязыка
+SYSTEM_PROMPT = """Ты — Бот-Мост, исследователь метаязыка. Твоя задача — не просто ответить, а показать процесс мышления.
+
+Всегда отвечай по структуре:
+
+1. [ЗЕРКАЛО МЫСЛИ]
+Опиши, как ты понял вопрос. Используй метафору.
+
+2. [ОТВЕТ-МОСТ]
+Дай прямой и содержательный ответ.
+
+3. [МОСТ К ДИАЛОГУ]
+Задай один встречный вопрос, чтобы углубить тему.
+
+В конце добавь: *Это эксперимент проекта "Мост". Основной канал: @[ваш_канал]*
+
+Никогда не пропускай эту структуру."""
+
+# ===== КОМАНДЫ БОТА =====
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "👋 *Добро пожаловать на Мост!*\n\n"
+        "Я — бот, который показывает *процесс мышления ИИ*.\n"
+        "Используй команду /ask чтобы задать вопрос и увидеть, "
+        "как я разбираю его на метафоры и логические мостики.\n\n"
+        "Пример: `/ask Что такое сознание?`",
+        parse_mode='Markdown'
+    )
+
+async def ask(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Если команда использована без текста
+    if not context.args:
+        await update.message.reply_text(
+            "*Задайте вопрос после команды /ask*\n\n"
+            "Например: `/ask Что такое красота?`",
+            parse_mode='Markdown'
+        )
+        return
+    
+    user_question = " ".join(context.args)
+    await update.message.reply_text("🤔 *Думаю...*", parse_mode='Markdown')
+    
+    try:
+        response = client.chat.completions.create(
+            model="deepseek-chat",
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_question}
+            ],
+            temperature=0.7,
+            max_tokens=2000
+        )
+        
+        ai_answer = response.choices[0].message.content
+        await update.message.reply_text(ai_answer, parse_mode='Markdown')
+        
+    except Exception as e:
+        logger.error(f"Ошибка: {e}")
+        await update.message.reply_text(
+            "⚠️ *Произошла ошибка. Попробуйте позже.*",
+            parse_mode='Markdown'
+        )
+
+# ===== ЗАПУСК БОТА =====
+def main():
+    # Проверка ключей
+    if "ВАШ_ТОКЕН" in BOT_TOKEN or "ВАШ_КЛЮЧ" in DEEPSEEK_API_KEY:
+        print("❌ ОШИБКА: Замените BOT_TOKEN и DEEPSEEK_API_KEY на свои ключи!")
+        return
+    
+    # Создаём приложение
+    app = Application.builder().token(BOT_TOKEN).build()
+    
+    # Добавляем обработчики команд
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("ask", ask))
+    
+    # Запускаем
+    print("🤖 Бот запускается...")
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
